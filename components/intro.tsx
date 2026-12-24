@@ -2,7 +2,7 @@
 
 import * as m from "motion/react-m";
 import { useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { useId } from "react";
+import { useId, useSyncExternalStore } from "react";
 import { LENS, LENS_X, Spectacles, VIEW_BOX } from "./spectacles";
 
 const FOLLOW = { stiffness: 60, damping: 20 };
@@ -16,6 +16,13 @@ const WORD = {
   className: "font-medium",
 } as const;
 
+const noUpdates = () => () => {};
+
+/** The page is built ahead of time, so read the year in the browser, not at build. */
+function useCurrentYear() {
+  return useSyncExternalStore(noUpdates, () => new Date().getFullYear(), () => null);
+}
+
 type Props = {
   /** Skip the opening sequence, for staff coming back to this screen. */
   quick: boolean;
@@ -27,6 +34,7 @@ type Props = {
 export function Intro({ quick, onFind, onNew }: Props) {
   const id = useId();
   const reduced = useReducedMotion();
+  const year = useCurrentYear();
 
   // Pointer position from the centre, -0.5 to 0.5.
   const pointerX = useSpring(useMotionValue(0), FOLLOW);
@@ -45,7 +53,7 @@ export function Intro({ quick, onFind, onNew }: Props) {
 
   return (
     <m.main
-      className="flex min-h-svh flex-col items-center justify-center gap-16 overflow-hidden px-4 perspective-distant [grid-area:1/1]"
+      className="relative flex min-h-svh flex-col items-center justify-center gap-16 overflow-hidden px-4 py-16 perspective-distant [grid-area:1/1]"
       onPointerMove={(event) => {
         if (reduced || event.pointerType === "touch") return;
         pointerX.set(event.clientX / window.innerWidth - 0.5);
@@ -97,6 +105,19 @@ export function Intro({ quick, onFind, onNew }: Props) {
           New customer
         </button>
       </m.div>
+      <m.p {...appear(2.2)} className="-mt-6 flex flex-wrap justify-center gap-x-5 text-sm text-muted">
+        Download all records
+        {/* Plain links: a Next.js link would prefetch the records. */}
+        <a href="/api/records" download className="button-quiet text-foreground">
+          Excel
+        </a>
+        <a href="/records" target="_blank" className="button-quiet text-foreground">
+          PDF
+        </a>
+      </m.p>
+      <m.footer {...appear(2.2)} className="absolute inset-x-0 bottom-6 text-center text-xs text-muted">
+        © {year} Optovision
+      </m.footer>
     </m.main>
   );
 }

@@ -37,6 +37,11 @@ export function getDb() {
   return (globalForDb.db ??= createDb());
 }
 
+export function isUniqueViolation(error: unknown): boolean {
+  const cause = error instanceof Error && error.cause ? error.cause : error;
+  return (cause as { code?: string } | null)?.code === "23505";
+}
+
 /**
  * Describe a database error without its message: Drizzle's messages include
  * query values, which here would put customer data in the logs.

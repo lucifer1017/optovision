@@ -189,22 +189,28 @@ export function validatePhone(
     : { ok: false, error: result.error.issues[0].message };
 }
 
+const customerFields = {
+  fullName: z
+    .string()
+    .transform((name) => name.trim().replace(/\s+/g, " "))
+    .pipe(z.string().min(1, "Enter a name").max(120, "Use 120 characters or fewer")),
+  phone: phoneSchema,
+  email: z
+    .string()
+    .trim()
+    .max(254, "Too long")
+    .refine((email) => email === "" || z.email().safeParse(email).success, {
+      message: "Check the email address",
+    })
+    .transform((email) => email || null),
+};
+
+const customerSchema = z.object(customerFields);
+
 const formSchema = z
   .object({
     submissionId: z.uuid(),
-    fullName: z
-      .string()
-      .transform((name) => name.trim().replace(/\s+/g, " "))
-      .pipe(z.string().min(1, "Enter a name").max(120, "Use 120 characters or fewer")),
-    phone: phoneSchema,
-    email: z
-      .string()
-      .trim()
-      .max(254, "Too long")
-      .refine((email) => email === "" || z.email().safeParse(email).success, {
-        message: "Check the email address",
-      })
-      .transform((email) => email || null),
+    ...customerFields,
     examDate: z.iso
       .date("Enter the exam date")
       .refine((date) => date >= "1900-01-01", "Check the year")
@@ -237,7 +243,19 @@ function dropUnusedPd(input: unknown): unknown {
 export function validate(
   input: unknown,
 ): { ok: true; data: Prescription } | { ok: false; errors: FieldErrors } {
-  const result = formSchema.safeParse(dropUnusedPd(input));
+  return check(formSchema, dropUnusedPd(input));
+}
+
+/** Check only the name, phone and email. */
+export function validateCustomer(input: unknown) {
+  return check(customerSchema, input);
+}
+
+function check<T>(
+  schema: z.ZodType<T>,
+  input: unknown,
+): { ok: true; data: T } | { ok: false; errors: FieldErrors } {
+  const result = schema.safeParse(input);
   if (result.success) return { ok: true, data: result.data };
 
   const errors: FieldErrors = {};

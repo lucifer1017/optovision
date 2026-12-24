@@ -3,19 +3,22 @@
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { findNamesOnPhone, savePrescription } from "@/app/actions";
+import { findNamesOnPhone, savePrescription, updatePrescription } from "@/app/actions";
 import {
   EYES,
   emptyEye,
+  formatPower,
   parseNumber,
   validate,
   validatePhone,
   type Eye,
+  type EyeReading,
   type EyeValues,
   type FieldErrors,
   type FormValues,
   type Prescription,
 } from "@/lib/prescription";
+import type { StoredPrescription } from "@/lib/records";
 import { EYE_NAME, EyeReadingView } from "./eye-reading";
 import { Field, PowerInput, errorProps } from "./power-input";
 import { Spectacles, VIEW_BOX, type LensState } from "./spectacles";
@@ -48,6 +51,8 @@ function localToday() {
 export type FormStart = {
   phone?: string;
   customer?: { fullName: string; phone: string; email: string | null };
+  /** Change this stored prescription instead of adding one. Needs its customer. */
+  editing?: StoredPrescription;
 };
 
 /** Matches how the database tells customers apart: phone plus name, in any case. */
@@ -55,19 +60,43 @@ function identity(fullName: string, phone: string) {
   return `${phone} ${fullName.trim().replace(/\s+/g, " ").toLowerCase()}`;
 }
 
-function newForm({ phone, customer }: FormStart = {}): FormValues {
+/** Put a stored eye back into the text the form edits. */
+function eyeText(eye?: EyeReading): EyeValues {
+  if (!eye) return emptyEye;
+  const power = (value: string | null) => (value === null ? "" : formatPower(Number(value)));
+  return {
+    sph: power(eye.sph),
+    cyl: power(eye.cyl),
+    axis: String(eye.axis ?? ""),
+    add: power(eye.add),
+    pd: eye.pd ?? "",
+    prismH: eye.prismH ?? "",
+    baseH: eye.baseH ?? "",
+    prismV: eye.prismV ?? "",
+    baseV: eye.baseV ?? "",
+    va: eye.va ?? "",
+  };
+}
+
+function hasDetails(stored?: StoredPrescription) {
+  if (!stored) return false;
+  const inEye = EYES.some((eye) => stored[eye]?.va || stored[eye]?.prismH || stored[eye]?.prismV);
+  return !!(stored.vertexDistance || stored.notes || inEye);
+}
+
+function newForm({ phone, customer, editing }: FormStart = {}): FormValues {
   return {
     submissionId: newId(),
     fullName: customer?.fullName ?? "",
     phone: customer?.phone ?? phone ?? "+91 ",
     email: customer?.email ?? "",
-    examDate: localToday(),
-    pdMode: "total",
-    pdTotal: "",
-    vertexDistance: "",
-    notes: "",
-    OD: emptyEye,
-    OS: emptyEye,
+    examDate: editing?.examDate ?? localToday(),
+    pdMode: editing?.OD?.pd || editing?.OS?.pd ? "each" : "total",
+    pdTotal: editing?.pdTotal ?? "",
+    vertexDistance: editing?.vertexDistance ?? "",
+    notes: editing?.notes ?? "",
+    OD: eyeText(editing?.OD),
+    OS: eyeText(editing?.OS),
   };
 }
 
@@ -95,9 +124,15 @@ function needsVertex(values: FormValues) {
   });
 }
 
-type PrescriptionFormProps = { start: FormStart; onHome: () => void };
+type PrescriptionFormProps = {
+  start: FormStart;
+  onHome: () => void;
+  /** Show the customers on this number. */
+  onFind: (phone: string) => void;
+};
 
-export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
+export function PrescriptionForm({ start, onHome, onFind }: PrescriptionFormProps) {
+  const { editing } = start;
   const [values, setValues] = useState(() => newForm(start));
   const [errors, setErrors] = useState<FieldErrors>({});
   /** Counts failed checks, so each one moves focus once. */
@@ -114,7 +149,7 @@ export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
   const [checkFailed, setCheckFailed] = useState(false);
   const [checking, startChecking] = useTransition();
   const [active, setActive] = useState<Eye | null>(null);
-  const [details, setDetails] = useState(false);
+  const [details, setDetails] = useState(() => hasDetails(editing));
   const [reviewed, setReviewed] = useState<Prescription | null>(null);
   const [saved, setSaved] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -226,7 +261,9 @@ export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
     setFailed(false);
     startSaving(async () => {
       try {
-        const response = await savePrescription(values);
+        const response = editing
+          ? await updatePrescription(editing.id, values)
+          : await savePrescription(values);
         if (response.status === "saved") setSaved(true);
         else if (response.status === "invalid") showErrors(response.errors);
         else setFailed(true);
@@ -254,7 +291,9 @@ export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
     step === 2
       ? saving
         ? "Saving"
-        : "Save prescription"
+        : editing
+          ? "Save changes"
+          : "Save prescription"
       : step === 0 && sharing.length > 0
         ? "Add as new customer"
         : checking
@@ -307,8 +346,18 @@ export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
           {saved ? (
             <section className="flex flex-col items-center gap-8 text-center" role="status">
               <h1 className="text-5xl font-light tracking-tight sm:text-6xl">Saved</h1>
-              <button type="button" className="button-primary" autoFocus onClick={startAgain}>
-                New customer
+              {!editing && (
+                <button type="button" className="button-primary" autoFocus onClick={startAgain}>
+                  New customer
+                </button>
+              )}
+              <button
+                type="button"
+                className={editing ? "button-primary" : "button-quiet"}
+                autoFocus={!!editing}
+                onClick={() => onFind(values.phone)}
+              >
+                View customer
               </button>
               <button type="button" className="button-quiet" onClick={onHome}>
                 Home
@@ -325,7 +374,7 @@ export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
                   {STEPS[step]}
                 </h1>
                 <p className="pb-1 text-sm text-muted tabular-nums">
-                  Step {step + 1} of {STEPS.length}
+                  {editing ? `Step ${step} of 2` : `Step ${step + 1} of ${STEPS.length}`}
                 </p>
               </header>
 
@@ -337,7 +386,8 @@ export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
               )}
               {step > 0 && confirmed?.existing && (
                 <p className="mb-6 text-sm break-words text-coat-green">
-                  Adding to the existing record for {values.fullName}.
+                  {editing ? "Editing a prescription for" : "Adding to the existing record for"}{" "}
+                  {values.fullName}.
                 </p>
               )}
               {step === 1 && (
@@ -364,11 +414,12 @@ export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
                     className="button-quiet"
                     disabled={saving}
                     onClick={() => {
+                      if (editing && step === 1) return onFind(values.phone);
                       setErrors({});
                       setStep(step - 1);
                     }}
                   >
-                    Back
+                    {editing && step === 1 ? "Cancel" : "Back"}
                   </button>
                 ) : (
                   <button type="button" className="button-quiet" onClick={onHome}>

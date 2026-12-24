@@ -79,3 +79,18 @@ body {
     transition: none;
   }
 }
+
+@media print {
+  @page {
+    margin: 15mm;
+  }
+
+  /* A dark scheme would print black page margins. */
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    background: white;
+  }
+}
