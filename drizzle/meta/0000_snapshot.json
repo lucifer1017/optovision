@@ -1,0 +1,406 @@
+{
+  "id": "f50426f4-b2bc-4f1c-b9ed-5a31c3a54a2b",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.customers": {
+      "name": "customers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "full_name": {
+          "name": "full_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name_key": {
+          "name": "name_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "as": "lower(full_name)",
+            "type": "stored"
+          }
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "customers_phone_name_key": {
+          "name": "customers_phone_name_key",
+          "columns": [
+            {
+              "expression": "phone",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "customers_name_check": {
+          "name": "customers_name_check",
+          "value": "length(trim(\"customers\".\"full_name\")) between 1 and 120"
+        },
+        "customers_phone_check": {
+          "name": "customers_phone_check",
+          "value": "\"customers\".\"phone\" ~ '^\\+[1-9][0-9]{6,14}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.prescription_eyes": {
+      "name": "prescription_eyes",
+      "schema": "",
+      "columns": {
+        "prescription_id": {
+          "name": "prescription_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "eye": {
+          "name": "eye",
+          "type": "eye",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sph": {
+          "name": "sph",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cyl": {
+          "name": "cyl",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "axis": {
+          "name": "axis",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "add_power": {
+          "name": "add_power",
+          "type": "numeric(3, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pd": {
+          "name": "pd",
+          "type": "numeric(3, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prism_h": {
+          "name": "prism_h",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "base_h": {
+          "name": "base_h",
+          "type": "horizontal_base",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prism_v": {
+          "name": "prism_v",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "base_v": {
+          "name": "base_v",
+          "type": "vertical_base",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "visual_acuity": {
+          "name": "visual_acuity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "prescription_eyes_prescription_id_prescriptions_id_fk": {
+          "name": "prescription_eyes_prescription_id_prescriptions_id_fk",
+          "tableFrom": "prescription_eyes",
+          "tableTo": "prescriptions",
+          "columnsFrom": [
+            "prescription_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "prescription_eyes_prescription_id_eye_pk": {
+          "name": "prescription_eyes_prescription_id_eye_pk",
+          "columns": [
+            "prescription_id",
+            "eye"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "eyes_sph_check": {
+          "name": "eyes_sph_check",
+          "value": "\"prescription_eyes\".\"sph\" between -30 and 30 and mod(\"prescription_eyes\".\"sph\", 0.25) = 0"
+        },
+        "eyes_cyl_check": {
+          "name": "eyes_cyl_check",
+          "value": "\"prescription_eyes\".\"cyl\" between -10 and 10 and mod(\"prescription_eyes\".\"cyl\", 0.25) = 0"
+        },
+        "eyes_axis_check": {
+          "name": "eyes_axis_check",
+          "value": "\"prescription_eyes\".\"axis\" between 1 and 180"
+        },
+        "eyes_cyl_axis_check": {
+          "name": "eyes_cyl_axis_check",
+          "value": "(coalesce(\"prescription_eyes\".\"cyl\", 0) <> 0) = (\"prescription_eyes\".\"axis\" is not null)"
+        },
+        "eyes_add_check": {
+          "name": "eyes_add_check",
+          "value": "\"prescription_eyes\".\"add_power\" between 0.25 and 4 and mod(\"prescription_eyes\".\"add_power\", 0.25) = 0"
+        },
+        "eyes_pd_check": {
+          "name": "eyes_pd_check",
+          "value": "\"prescription_eyes\".\"pd\" between 20 and 45"
+        },
+        "eyes_prism_h_check": {
+          "name": "eyes_prism_h_check",
+          "value": "\"prescription_eyes\".\"prism_h\" > 0 and \"prescription_eyes\".\"prism_h\" <= 20"
+        },
+        "eyes_prism_v_check": {
+          "name": "eyes_prism_v_check",
+          "value": "\"prescription_eyes\".\"prism_v\" > 0 and \"prescription_eyes\".\"prism_v\" <= 20"
+        },
+        "eyes_base_h_check": {
+          "name": "eyes_base_h_check",
+          "value": "(\"prescription_eyes\".\"prism_h\" is null) = (\"prescription_eyes\".\"base_h\" is null)"
+        },
+        "eyes_base_v_check": {
+          "name": "eyes_base_v_check",
+          "value": "(\"prescription_eyes\".\"prism_v\" is null) = (\"prescription_eyes\".\"base_v\" is null)"
+        },
+        "eyes_va_check": {
+          "name": "eyes_va_check",
+          "value": "length(\"prescription_eyes\".\"visual_acuity\") <= 20"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.prescriptions": {
+      "name": "prescriptions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submission_id": {
+          "name": "submission_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "exam_date": {
+          "name": "exam_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pd_total": {
+          "name": "pd_total",
+          "type": "numeric(4, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "vertex_distance": {
+          "name": "vertex_distance",
+          "type": "numeric(4, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "prescriptions_customer_id_idx": {
+          "name": "prescriptions_customer_id_idx",
+          "columns": [
+            {
+              "expression": "customer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "prescriptions_customer_id_customers_id_fk": {
+          "name": "prescriptions_customer_id_customers_id_fk",
+          "tableFrom": "prescriptions",
+          "tableTo": "customers",
+          "columnsFrom": [
+            "customer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "prescriptions_submission_id_unique": {
+          "name": "prescriptions_submission_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "submission_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "prescriptions_pd_total_check": {
+          "name": "prescriptions_pd_total_check",
+          "value": "\"prescriptions\".\"pd_total\" between 40 and 85"
+        },
+        "prescriptions_vertex_check": {
+          "name": "prescriptions_vertex_check",
+          "value": "\"prescriptions\".\"vertex_distance\" between 5 and 25"
+        },
+        "prescriptions_notes_check": {
+          "name": "prescriptions_notes_check",
+          "value": "length(\"prescriptions\".\"notes\") <= 1000"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.eye": {
+      "name": "eye",
+      "schema": "public",
+      "values": [
+        "OD",
+        "OS"
+      ]
+    },
+    "public.horizontal_base": {
+      "name": "horizontal_base",
+      "schema": "public",
+      "values": [
+        "in",
+        "out"
+      ]
+    },
+    "public.vertical_base": {
+      "name": "vertical_base",
+      "schema": "public",
+      "values": [
+        "up",
+        "down"
+      ]
+    }
+  },
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
