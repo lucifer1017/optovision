@@ -1,20 +1,36 @@
 "use client";
 
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation } from "motion/react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
+import { FindCustomer } from "./find-customer";
 import { Intro } from "./intro";
-import { PrescriptionForm } from "./prescription-form";
+import { PrescriptionForm, type FormStart } from "./prescription-form";
+
+type Screen = { name: "intro"; returning: boolean } | { name: "find" } | { name: "form"; start: FormStart };
 
 export function Experience() {
-  const [entered, setEntered] = useState(false);
-  const enter = useCallback(() => setEntered(true), []);
+  const [screen, setScreen] = useState<Screen>({ name: "intro", returning: false });
+
+  function show(next: Screen) {
+    setScreen(next);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  const home = () => show({ name: "intro", returning: true });
+  const find = () => show({ name: "find" });
+  const add = (start: FormStart = {}) => show({ name: "form", start });
 
   return (
     <LazyMotion features={domAnimation} strict>
       <MotionConfig reducedMotion="user">
         <div className="grid flex-1 grid-cols-[minmax(0,1fr)]">
           <AnimatePresence>
-            {entered ? <PrescriptionForm key="form" /> : <Intro key="intro" onEnter={enter} />}
+            {screen.name === "intro" && (
+              <Intro key="intro" quick={screen.returning} onFind={find} onNew={() => add()} />
+            )}
+            {screen.name === "find" && <FindCustomer key="find" onHome={home} onAdd={add} />}
+            {screen.name === "form" && (
+              <PrescriptionForm key="form" start={screen.start} onHome={home} />
+            )}
           </AnimatePresence>
         </div>
       </MotionConfig>

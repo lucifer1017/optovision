@@ -164,6 +164,31 @@ function latestToday() {
   return new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10);
 }
 
+const phoneSchema = z
+  .string()
+  .max(40, "Too long")
+  .transform((phone) => phone.replace(/[\s().-]/g, ""))
+  // Typing over the "+91" leaves a bare Indian mobile number, so put it back.
+  .transform((phone) => (/^[6-9]\d{9}$/.test(phone) ? `+91${phone}` : phone))
+  .pipe(
+    z
+      .string()
+      .regex(/^\+[1-9]\d{6,14}$/, "Enter the full number with country code")
+      .refine((phone) => !phone.startsWith("+91") || /^\+91[6-9]\d{9}$/.test(phone), {
+        message: "Indian mobile numbers have 10 digits",
+      }),
+  );
+
+/** Check a phone number and put it in the form the database stores. */
+export function validatePhone(
+  input: unknown,
+): { ok: true; phone: string } | { ok: false; error: string } {
+  const result = phoneSchema.safeParse(input);
+  return result.success
+    ? { ok: true, phone: result.data }
+    : { ok: false, error: result.error.issues[0].message };
+}
+
 const formSchema = z
   .object({
     submissionId: z.uuid(),
@@ -171,20 +196,7 @@ const formSchema = z
       .string()
       .transform((name) => name.trim().replace(/\s+/g, " "))
       .pipe(z.string().min(1, "Enter a name").max(120, "Use 120 characters or fewer")),
-    phone: z
-      .string()
-      .max(40, "Too long")
-      .transform((phone) => phone.replace(/[\s().-]/g, ""))
-      // Typing over the "+91" leaves a bare Indian mobile number, so put it back.
-      .transform((phone) => (/^[6-9]\d{9}$/.test(phone) ? `+91${phone}` : phone))
-      .pipe(
-        z
-          .string()
-          .regex(/^\+[1-9]\d{6,14}$/, "Enter the full number with country code")
-          .refine((phone) => !phone.startsWith("+91") || /^\+91[6-9]\d{9}$/.test(phone), {
-            message: "Indian mobile numbers have 10 digits",
-          }),
-      ),
+    phone: phoneSchema,
     email: z
       .string()
       .trim()
@@ -210,6 +222,9 @@ const formSchema = z
   });
 
 export type Prescription = z.output<typeof formSchema>;
+
+/** One eye's values, as validated and as stored. */
+export type EyeReading = NonNullable<Prescription[Eye]>;
 
 /** Drop the PD entry that is switched off, so a hidden field can't block saving. */
 function dropUnusedPd(input: unknown): unknown {

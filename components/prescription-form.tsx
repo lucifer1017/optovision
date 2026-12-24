@@ -3,23 +3,24 @@
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { savePrescription } from "@/app/actions";
+import { findNamesOnPhone, savePrescription } from "@/app/actions";
 import {
   EYES,
   emptyEye,
   parseNumber,
   validate,
+  validatePhone,
   type Eye,
   type EyeValues,
   type FieldErrors,
   type FormValues,
   type Prescription,
 } from "@/lib/prescription";
+import { EYE_NAME, EyeReadingView } from "./eye-reading";
 import { Field, PowerInput, errorProps } from "./power-input";
 import { Spectacles, VIEW_BOX, type LensState } from "./spectacles";
 
 const STEPS = ["Customer", "Prescription", "Review"] as const;
-const EYE_NAME: Record<Eye, string> = { OD: "Right eye", OS: "Left eye" };
 const CUSTOMER_FIELDS = ["fullName", "phone", "email"];
 const DETAIL_FIELDS = /^(vertexDistance|notes|O[DS]\.(va|prism|base).*)$/;
 
@@ -43,12 +44,23 @@ function localToday() {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-function newForm(): FormValues {
+/** What the form opens with: a stored customer, or just the number searched for. */
+export type FormStart = {
+  phone?: string;
+  customer?: { fullName: string; phone: string; email: string | null };
+};
+
+/** Matches how the database tells customers apart: phone plus name, in any case. */
+function identity(fullName: string, phone: string) {
+  return `${phone} ${fullName.trim().replace(/\s+/g, " ").toLowerCase()}`;
+}
+
+function newForm({ phone, customer }: FormStart = {}): FormValues {
   return {
     submissionId: newId(),
-    fullName: "",
-    phone: "+91 ",
-    email: "",
+    fullName: customer?.fullName ?? "",
+    phone: customer?.phone ?? phone ?? "+91 ",
+    email: customer?.email ?? "",
     examDate: localToday(),
     pdMode: "total",
     pdTotal: "",
@@ -83,12 +95,24 @@ function needsVertex(values: FormValues) {
   });
 }
 
-export function PrescriptionForm() {
-  const [values, setValues] = useState(newForm);
+type PrescriptionFormProps = { start: FormStart; onHome: () => void };
+
+export function PrescriptionForm({ start, onHome }: PrescriptionFormProps) {
+  const [values, setValues] = useState(() => newForm(start));
   const [errors, setErrors] = useState<FieldErrors>({});
   /** Counts failed checks, so each one moves focus once. */
   const [checks, setChecks] = useState(0);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(start.customer ? 1 : 0);
+  /** The customer already checked against the database, so Continue asks once. */
+  const [confirmed, setConfirmed] = useState(() =>
+    start.customer
+      ? { id: identity(start.customer.fullName, start.customer.phone), existing: true }
+      : null,
+  );
+  /** Other names on this phone number, shown as a warning. */
+  const [sharing, setSharing] = useState<string[]>([]);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [checking, startChecking] = useTransition();
   const [active, setActive] = useState<Eye | null>(null);
   const [details, setDetails] = useState(false);
   const [reviewed, setReviewed] = useState<Prescription | null>(null);
@@ -122,6 +146,8 @@ export function PrescriptionForm() {
       submissionId: failed ? newId() : current.submissionId,
     }));
     setFailed(false);
+    setSharing([]);
+    setCheckFailed(false);
     setErrors((current) =>
       Object.fromEntries(Object.entries(current).filter(([path]) => !path.startsWith(clear))),
     );
@@ -139,6 +165,42 @@ export function PrescriptionForm() {
     setChecks((count) => count + 1);
   }
 
+  function confirmCustomer(id: string, existing: boolean) {
+    setConfirmed({ id, existing });
+    setSharing([]);
+    setStep(1);
+  }
+
+  /** Families share phones, so a used number is allowed, but never by accident. */
+  function checkCustomer() {
+    const result = validatePhone(values.phone);
+    if (!result.ok || checking) return;
+    const { phone } = result;
+    const id = identity(values.fullName, phone);
+    if (confirmed?.id === id) return setStep(1);
+    if (sharing.length > 0) return confirmCustomer(id, false);
+
+    setCheckFailed(false);
+    startChecking(async () => {
+      try {
+        const response = await findNamesOnPhone(phone);
+        if (response.status === "failed") return setCheckFailed(true);
+        const existing = response.names.some((name) => identity(name, phone) === id);
+        if (existing || response.names.length === 0) confirmCustomer(id, existing);
+        else setSharing(response.names);
+      } catch {
+        setCheckFailed(true); // The server could not be reached.
+      }
+    });
+  }
+
+  function chooseExisting(fullName: string) {
+    const result = validatePhone(values.phone);
+    if (!result.ok) return;
+    update({ fullName }, "fullName");
+    confirmCustomer(identity(fullName, result.phone), true);
+  }
+
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     const result = validate(values);
@@ -149,7 +211,7 @@ export function PrescriptionForm() {
         : Object.entries(result.errors).filter(([path]) => CUSTOMER_FIELDS.includes(path));
       if (found.length > 0) return showErrors(Object.fromEntries(found));
       setErrors({});
-      return setStep(1);
+      return checkCustomer();
     }
 
     if (!result.ok) return showErrors(result.errors);
@@ -178,6 +240,7 @@ export function PrescriptionForm() {
 
   function startAgain() {
     setValues(newForm());
+    setConfirmed(null);
     setErrors({});
     setReviewed(null);
     setDetails(false);
@@ -187,6 +250,16 @@ export function PrescriptionForm() {
   }
 
   const view = saved ? "saved" : STEPS[step];
+  const submitLabel =
+    step === 2
+      ? saving
+        ? "Saving"
+        : "Save prescription"
+      : step === 0 && sharing.length > 0
+        ? "Add as new customer"
+        : checking
+          ? "Checking"
+          : "Continue";
 
   return (
     <m.main
@@ -237,6 +310,9 @@ export function PrescriptionForm() {
               <button type="button" className="button-primary" autoFocus onClick={startAgain}>
                 New customer
               </button>
+              <button type="button" className="button-quiet" onClick={onHome}>
+                Home
+              </button>
             </section>
           ) : (
             <form onSubmit={onSubmit} noValidate>
@@ -253,7 +329,17 @@ export function PrescriptionForm() {
                 </p>
               </header>
 
-              {step === 0 && <CustomerStep values={values} errors={errors} update={update} />}
+              {step === 0 && (
+                <CustomerStep values={values} errors={errors} update={update} locked={checking} />
+              )}
+              {step === 0 && sharing.length > 0 && (
+                <SharedNumber names={sharing} onChoose={chooseExisting} />
+              )}
+              {step > 0 && confirmed?.existing && (
+                <p className="mb-6 text-sm break-words text-coat-green">
+                  Adding to the existing record for {values.fullName}.
+                </p>
+              )}
               {step === 1 && (
                 <PrescriptionStep
                   values={values}
@@ -268,6 +354,7 @@ export function PrescriptionForm() {
               {step === 2 && reviewed && <Review data={reviewed} />}
 
               <p role="alert" className="min-h-6 pt-4 text-sm text-danger">
+                {checkFailed && "Couldn't check this number. Try again."}
                 {failed && "Couldn't confirm the save. Your entries are still here, so try again."}
               </p>
               <footer className="mt-4 flex items-center justify-between">
@@ -284,10 +371,12 @@ export function PrescriptionForm() {
                     Back
                   </button>
                 ) : (
-                  <span />
+                  <button type="button" className="button-quiet" onClick={onHome}>
+                    Home
+                  </button>
                 )}
-                <button type="submit" className="button-primary" disabled={saving}>
-                  {step < 2 ? "Continue" : saving ? "Saving" : "Save prescription"}
+                <button type="submit" className="button-primary" disabled={saving || checking}>
+                  {submitLabel}
                 </button>
               </footer>
             </form>
@@ -304,7 +393,34 @@ type StepProps = {
   update: (change: Partial<FormValues>, clear: string) => void;
 };
 
-function CustomerStep({ values, errors, update }: StepProps) {
+/** Takes focus when it appears, so a held Enter key can't dismiss it unread. */
+function SharedNumber({ names, onChoose }: { names: string[]; onChoose: (name: string) => void }) {
+  return (
+    <section
+      ref={focusOnMount}
+      tabIndex={-1}
+      role="alert"
+      className="mt-4 border-l border-coat-green pl-5 outline-none"
+    >
+      <p>This number is already in use. Is this one of these customers?</p>
+      <ul className="mt-3 flex flex-wrap gap-3">
+        {names.map((name) => (
+          <li key={name}>
+            <button
+              type="button"
+              className="button-outline max-w-full break-words"
+              onClick={() => onChoose(name)}
+            >
+              {name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function CustomerStep({ values, errors, update, locked }: StepProps & { locked: boolean }) {
   return (
     <div className="grid gap-x-10 gap-y-3 sm:grid-cols-2">
       <Field id="fullName" label="Full name" error={errors.fullName} className="sm:col-span-2">
@@ -313,6 +429,7 @@ function CustomerStep({ values, errors, update }: StepProps) {
           className="field text-2xl"
           autoFocus
           autoComplete="off"
+          readOnly={locked}
           value={values.fullName}
           onChange={(event) => update({ fullName: event.target.value }, "fullName")}
         />
@@ -323,6 +440,7 @@ function CustomerStep({ values, errors, update }: StepProps) {
           className="field tabular-nums"
           type="tel"
           autoComplete="off"
+          readOnly={locked}
           value={values.phone}
           onChange={(event) => update({ phone: event.target.value }, "phone")}
         />
@@ -333,6 +451,7 @@ function CustomerStep({ values, errors, update }: StepProps) {
           className="field"
           type="email"
           autoComplete="off"
+          readOnly={locked}
           value={values.email}
           onChange={(event) => update({ email: event.target.value }, "email")}
         />
@@ -555,7 +674,6 @@ function PrescriptionStep({
 }
 
 function Review({ data }: { data: Prescription }) {
-  const signed = (value: string) => (Number(value) > 0 ? `+${value}` : value);
   const extras = [
     ["Phone", data.phone],
     ["Email", data.email],
@@ -569,37 +687,11 @@ function Review({ data }: { data: Prescription }) {
     <div className="grid gap-6">
       <h2 className="text-2xl break-words">{data.fullName}</h2>
 
-      {EYES.map((eye) => {
-        const rx = data[eye];
-        const details = rx && [
-          rx.add && `ADD ${signed(rx.add)}`,
-          rx.pd && `PD ${rx.pd} mm`,
-          rx.va && `VA ${rx.va}`,
-          rx.prismH && `Prism ${rx.prismH} base ${rx.baseH}`,
-          rx.prismV && `Prism ${rx.prismV} base ${rx.baseV}`,
-        ];
-        return (
-          <section key={eye} className="border-t border-line pt-5">
-            <h3>
-              {EYE_NAME[eye]} <span className="text-muted">{eye}</span>
-            </h3>
-            {rx ? (
-              <>
-                <p className="mt-2 font-mono text-2xl tabular-nums sm:text-3xl">
-                  {signed(rx.sph)}
-                  {rx.cyl && ` / ${signed(rx.cyl)}`}
-                  {rx.axis !== null && ` × ${rx.axis}`}
-                </p>
-                <p className="mt-2 flex flex-wrap gap-x-6 font-mono text-sm text-muted">
-                  {details?.filter(Boolean).map((text) => <span key={text}>{text}</span>)}
-                </p>
-              </>
-            ) : (
-              <p className="mt-2 text-xl text-muted">Not recorded</p>
-            )}
-          </section>
-        );
-      })}
+      {EYES.map((eye) => (
+        <div key={eye} className="border-t border-line pt-5">
+          <EyeReadingView eye={eye} reading={data[eye]} />
+        </div>
+      ))}
 
       <dl className="grid gap-x-8 gap-y-2 border-t border-line pt-5 sm:grid-cols-[9rem_1fr]">
         {extras.map(([label, value]) => (

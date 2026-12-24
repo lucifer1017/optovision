@@ -2,7 +2,7 @@
 
 import * as m from "motion/react-m";
 import { useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { useEffect, useId } from "react";
+import { useId } from "react";
 import { LENS, LENS_X, Spectacles, VIEW_BOX } from "./spectacles";
 
 const FOLLOW = { stiffness: 60, damping: 20 };
@@ -16,8 +16,15 @@ const WORD = {
   className: "font-medium",
 } as const;
 
+type Props = {
+  /** Skip the opening sequence, for staff coming back to this screen. */
+  quick: boolean;
+  onFind: () => void;
+  onNew: () => void;
+};
+
 /** The word is out of focus everywhere except through the lenses. */
-export function Intro({ onEnter }: { onEnter: () => void }) {
+export function Intro({ quick, onFind, onNew }: Props) {
   const id = useId();
   const reduced = useReducedMotion();
 
@@ -29,27 +36,16 @@ export function Intro({ onEnter }: { onEnter: () => void }) {
   const rotateY = useTransform(pointerX, [-0.5, 0.5], [-9, 9]);
   const rotateX = useTransform(pointerY, [-0.5, 0.5], [7, -7]);
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const isShortcut = event.ctrlKey || event.metaKey || event.altKey;
-      if (isShortcut || event.repeat || /^(Tab|Shift|Escape|F\d+)$/.test(event.key)) return;
-      event.preventDefault(); // Don't type this key into the form that opens.
-      onEnter();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onEnter]);
-
+  const still = reduced || quick;
   const appear = (delay: number, duration = 0.8) => ({
     initial: { opacity: 0 },
     animate: { opacity: 1 },
-    transition: { duration: reduced ? 0.2 : duration, delay: reduced ? 0 : delay },
+    transition: { duration: still ? 0.2 : duration, delay: still ? 0 : delay },
   });
 
   return (
     <m.main
-      className="flex min-h-svh cursor-pointer flex-col items-center justify-center gap-16 overflow-hidden px-4 perspective-distant [grid-area:1/1]"
-      onClick={onEnter}
+      className="flex min-h-svh flex-col items-center justify-center gap-16 overflow-hidden px-4 perspective-distant [grid-area:1/1]"
       onPointerMove={(event) => {
         if (reduced || event.pointerType === "touch") return;
         pointerX.set(event.clientX / window.innerWidth - 0.5);
@@ -89,13 +85,16 @@ export function Intro({ onEnter }: { onEnter: () => void }) {
             </g>
           </m.g>
           <m.g style={{ x, y }}>
-            <Spectacles draw />
+            <Spectacles draw={!quick} />
           </m.g>
         </m.svg>
       </m.div>
-      <m.div {...appear(2)}>
-        <button type="button" className="button-primary">
-          New prescription
+      <m.div {...appear(2)} className="flex flex-wrap items-center justify-center gap-4">
+        <button type="button" className="button-primary" onClick={onFind}>
+          Find customer
+        </button>
+        <button type="button" className="button-outline" onClick={onNew}>
+          New customer
         </button>
       </m.div>
     </m.main>
